@@ -1,3 +1,13 @@
-../Core/Src/interrupt_handlers.c:28:6:change_mode	5
-../Core/Src/interrupt_handlers.c:47:6:HAL_TIM_IC_CaptureCallback	5
-../Core/Src/interrupt_handlers.c:78:6:HAL_GPIO_EXTI_Callback	11
+../Core/Src/interrupt_handlers.c:45:6:rot_motor_right	1
+../Core/Src/interrupt_handlers.c:50:6:rot_motor_left	1
+../Core/Src/interrupt_handlers.c:55:6:vert_motor_up	1
+../Core/Src/interrupt_handlers.c:60:6:vert_motor_down	1
+../Core/Src/interrupt_handlers.c:65:6:vert_motor_stop	1
+../Core/Src/interrupt_handlers.c:70:6:rot_motor_stop	1
+../Core/Src/interrupt_handlers.c:75:6:change_mode	5
+../Core/Src/interrupt_handlers.c:94:6:HAL_TIM_IC_CaptureCallback	5
+../Core/Src/interrupt_handlers.c:125:6:HAL_GPIO_EXTI_Callback	17
+../Core/Src/interrupt_handlers.c:160:6:vPWM_Timer1_Up_Callback	2
+../Core/Src/interrupt_handlers.c:175:6:vPWM_Timer1_Down_Callback	2
+../Core/Src/interrupt_handlers.c:190:6:vPWM_Timer2_Right_Callback	2
+../Core/Src/interrupt_handlers.c:205:6:vPWM_Timer2_Left_Callback	2

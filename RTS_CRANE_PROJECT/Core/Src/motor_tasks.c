@@ -3,9 +3,35 @@
 #include "task.h"
 #include <stdio.h>
 #include "queue.h"
+#include "timers.h"
+#include <math.h>
+#include <stdbool.h>
+#include "main.h"
+
+extern int mode;
 
 extern TaskHandle_t vert_motor_controller_handle;
 extern TaskHandle_t  rot_motor_controller_handle;
+
+extern TimerHandle_t pwmTimer1_Up_Handle_;
+extern TimerHandle_t pwmTimer1_Down_Handle_;
+extern TimerHandle_t pwmTimer2_Right_Handle_;
+extern TimerHandle_t pwmTimer2_Left_Handle_;
+
+extern void vert_motor_stop();
+extern void vert_motor_up();
+extern void vert_motor_down();
+extern void rot_motor_stop();
+extern void rot_motor_right();
+extern void rot_motor_left();
+
+volatile uint8_t pwm_enable_up_ = 1;
+volatile uint8_t pwm_enable_down_ = 1;
+volatile uint8_t pwm_enable_right_ = 1;
+volatile uint8_t pwm_enable_left_ = 1;
+
+int delay = 0;
+bool calibration = false;
 
 extern QueueHandle_t usartQueue;
 
@@ -35,84 +61,185 @@ void add_msg_to_queue(int instruction){
 	xQueueSend(usartQueue, &msg, 0);
 }
 
-void rot_motor_right(void){
-	RotServo_SetPulseUs(1400);
-	add_msg_to_queue(RIGHT);
-}
+void calibration_task(void *argument){
 
-void rot_motor_left(void){
-	RotServo_SetPulseUs(1600);
-	add_msg_to_queue(LEFT);
-}
+	vTaskSuspend(NULL);
 
-void vert_motor_up(void){
-	VertServo_SetPulseUs(1400);
-	add_msg_to_queue(UP);
-}
+	for(;;){
 
-void vert_motor_down(void){
-	VertServo_SetPulseUs(1600);
-	add_msg_to_queue(DOWN);
-}
+		float speed = 5.0f;
+		calibration = false;
 
-void vert_motor_stop(void){
-	VertServo_SetPulseUs(1500);
-	add_msg_to_queue(STOP);
-}
+		while(speed > 1.6f){
 
-void rot_motor_stop(void){
-	RotServo_SetPulseUs(1500);
-	add_msg_to_queue(STOP);
+			float dist = 5.0f;
+			char msg[100];
+			pwm_enable_down_ = 1;
+			pwm_enable_up_ = 1;
+
+			while((dist = HCSR04_ReadDistanceCm()) > 4.0f || dist == -1.0f){
+
+				pwm_enable_down_ = !pwm_enable_down_;
+
+				snprintf(msg, sizeof(msg), "Height: %f\r\n", dist);
+				xQueueSend(usartQueue, &msg, 0);
+
+				if(dist == -1.0f){
+					continue;
+				}
+
+				if(pwm_enable_down_ && calibration)
+				{
+					vert_motor_stop();
+					vTaskDelay(pdMS_TO_TICKS(delay));
+				}
+				else
+				{
+					vert_motor_down();
+					vTaskDelay(pdMS_TO_TICKS(10));
+				}
+
+			}
+
+			snprintf(msg, sizeof(msg), "Height: %f\r\n", dist);
+			xQueueSend(usartQueue, &msg, 0);
+
+			float first_dist = 0.0f;
+			float last_dist = 0.0f;
+			dist = 0.0f;
+			uint32_t t1, t2;
+
+			t1 = HAL_GetTick();
+			do {
+			    first_dist = HCSR04_ReadDistanceCm();
+			    vTaskDelay(pdMS_TO_TICKS(20));
+			} while(first_dist < 0);
+
+			while((dist = HCSR04_ReadDistanceCm()) < 11.0f){
+
+				snprintf(msg, sizeof(msg), "Height: %f\r\n", dist);
+				xQueueSend(usartQueue, &msg, 0);
+
+				pwm_enable_up_ = !pwm_enable_up_;
+				if(pwm_enable_up_ && calibration)
+				{
+					vert_motor_stop();
+					vTaskDelay(pdMS_TO_TICKS(delay));
+				}
+				else
+				{
+					vert_motor_up();
+					vTaskDelay(pdMS_TO_TICKS(10));
+				}
+
+			}
+
+			do {
+			    last_dist = HCSR04_ReadDistanceCm();
+			    vTaskDelay(pdMS_TO_TICKS(20));
+			} while(last_dist < 0);
+			t2 = HAL_GetTick();
+
+			vert_motor_stop();
+			speed = fabsf(last_dist - first_dist) / ((float)t2 - (float)t1) * 1000;
+			delay = delay + 5;
+			calibration = true;
+
+			snprintf(msg, sizeof(msg), "Speed: %fcm/s\r\nDelay: %dms\r\n", speed, delay);
+			xQueueSend(usartQueue, &msg, 0);
+			snprintf(msg, sizeof(msg), "Start Height: %f\r\nLast Height: %f\r\n", first_dist, last_dist);
+			xQueueSend(usartQueue, &msg, 0);
+
+		}
+
+		vTaskSuspend(NULL);
+
+	}
+
 }
 
 void vert_motor_controller_task(void *argument)
 {
-	// === 1) Initialize the vertical servo ===
+    // === 1) Initialize the vertical servo ===
     VertServo_Init();
     HCSR04_Init();
-    char msg[] = "Vertical Motor Controller Task Initialized!\r\n";
-    xQueueSend(usartQueue, &msg, 0);
+    char msg_ultrasound[50];
+    float dist = 0.0f;
+
+    char msg_init[] = "Vertical Motor Controller Task Initialized!\r\n";
+    xQueueSend(usartQueue, &msg_init, 0);
     vTaskSuspend(NULL);
 
     for (;;)
     {
-    	// === 2) Check if vertical button is still pressed ===
-        if (!Read_Vert_Button())
+        // === 2) Check if vertical button is still pressed ===
+        if (!Read_Vert_Button() || mode == ERROR_MODE)
         {
-        	// === If not pressed, then suspend task ===
-        	char msg_suspend[] = "Vertical Motor Controller Task suspended!\r\n";
-        	xQueueSend(usartQueue, &msg_suspend, 0);
-        	vert_motor_stop();
+            // Suspend if not pressed
+            char msg_suspend[] = "Vertical Motor Controller Task suspended!\r\n";
+            xQueueSend(usartQueue, &msg_suspend, 0);
+            vert_motor_stop();
             vTaskSuspend(NULL);
             char msg_unsuspend[] = "Vertical Motor Controller Task UNsuspended!\r\n";
             xQueueSend(usartQueue, &msg_unsuspend, 0);
             continue;
         }
 
-        // === 3) If button is pressed, then check the direction to go and current height ===
-        uint8_t dir = Read_Vert_Switch();
-        float dist = HCSR04_ReadDistanceCm();
+        dist = HCSR04_ReadDistanceCm();
+        snprintf(msg_ultrasound, sizeof(msg_ultrasound), "Height: %.2fcm\r\n", dist);
+		xQueueSend(usartQueue, &msg_ultrasound, 0);
 
-        // === 4) If distance measurement failed, or displacement is maxed out skip===
-        if ((dist == -1) || (dist >= VERT_DIST_MAX_CM && dir == DIR_UP) ||
-            (dist <= VERT_DIST_MIN_CM && dir == DIR_DOWN))
+        if ((dist == -1) || (dist >= VERT_DIST_MAX_CM && Read_Vert_Switch() == DIR_UP) ||
+            (dist <= VERT_DIST_MIN_CM && Read_Vert_Switch() == DIR_DOWN))
         {
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
 
-        // === 5) Check direction, and adjust pwm accordingly ===
-        if (dir == DIR_UP){
-        	vert_motor_up();
-        }
-        else {
-        	vert_motor_down();
-        }
+        uint8_t dir = Read_Vert_Switch();
 
-        // === 6) Wait before sampling again ===
-        vTaskDelay(pdMS_TO_TICKS(20));
+        pwm_enable_up_ = !pwm_enable_up_;
+        pwm_enable_down_ = !pwm_enable_down_;
+
+        if (dir == DIR_UP)
+        {
+            if(calibration){
+            	if (pwm_enable_up_)
+				{
+					vert_motor_stop();
+					vTaskDelay(pdMS_TO_TICKS(delay));
+				}
+				else
+				{
+					vert_motor_up();
+					vTaskDelay(pdMS_TO_TICKS(10));
+				}
+            }else{
+            	vert_motor_up();
+            	vTaskDelay(pdMS_TO_TICKS(10));
+            }
+        }
+        else  // DIR_DOWN
+        {
+            if(calibration){
+            	if (pwm_enable_down_)
+				{
+					vert_motor_stop();
+					vTaskDelay(pdMS_TO_TICKS(delay));
+				}
+				else
+				{
+					vert_motor_down();
+					vTaskDelay(pdMS_TO_TICKS(10));
+				}
+            }else{
+            	vert_motor_down();
+            	vTaskDelay(pdMS_TO_TICKS(10));
+            }
+        }
     }
 }
+
 
 void rot_motor_controller_task(void *argument)
 {
@@ -125,7 +252,7 @@ void rot_motor_controller_task(void *argument)
     for (;;)
     {
     	// === 2) Check if rotational button is still pressed ===
-        if (!Read_Rot_Button())
+        if (!Read_Rot_Button() || mode == ERROR_MODE)
         {
         	char msg_suspend[] = "Rotational Motor Controller Task suspended!\r\n";
         	xQueueSend(usartQueue, &msg_suspend, 0);
@@ -140,15 +267,42 @@ void rot_motor_controller_task(void *argument)
         uint8_t dir = Read_Rot_Switch();
 
         // === 4) Check direction, and adjust pwm accordingly ===
-        if (dir == DIR_RIGHT){
-        	rot_motor_right();
-        }
-        else{
-        	rot_motor_left();
-        }
-
-        // === 5) Wait before sampling again ===
-        vTaskDelay(pdMS_TO_TICKS(20));
+        pwm_enable_right_ = !pwm_enable_right_;
+		pwm_enable_left_ = !pwm_enable_left_;
+		if (dir == DIR_RIGHT){
+			if(calibration){
+				if(pwm_enable_right_)
+				{
+					rot_motor_stop();
+					vTaskDelay(pdMS_TO_TICKS(delay));
+				}
+				else
+				{
+					rot_motor_right();
+					vTaskDelay(pdMS_TO_TICKS(10));
+				}
+			}else{
+				rot_motor_right();
+				vTaskDelay(pdMS_TO_TICKS(10));
+			}
+		}
+		else {
+			if(calibration){
+				if(pwm_enable_left_)
+				{
+					rot_motor_stop();
+					vTaskDelay(pdMS_TO_TICKS(delay));
+				}
+				else
+				{
+					rot_motor_left();
+					vTaskDelay(pdMS_TO_TICKS(10));
+				}
+			}else{
+				rot_motor_left();
+				vTaskDelay(pdMS_TO_TICKS(10));
+			}
+		}
     }
 }
 
@@ -162,34 +316,88 @@ void auto_motor_controller_task(void *argument){
 		// If you need to home or reset, add it here
 
 		/* === 2) Rotate rot motor RIGHT for 1 second === */
-		vert_motor_up();
-		vTaskDelay(pdMS_TO_TICKS(200));
-		rot_motor_stop();
+		while(HCSR04_ReadDistanceCm() > 3.0){
+			pwm_enable_down_ = !pwm_enable_down_;
+			if(pwm_enable_down_){
+				vert_motor_stop();
+				vTaskDelay(pdMS_TO_TICKS(delay));
+			}else{
+				vert_motor_down();
+				vTaskDelay(pdMS_TO_TICKS(10));
+			}
+		}
+		vert_motor_stop();
 
 
 		/* === 2) Rotate rot motor RIGHT for 1 second === */
-		rot_motor_left();
-		vTaskDelay(pdMS_TO_TICKS(800));
+		uint32_t tim_start = HAL_GetTick();
+		while(HAL_GetTick() - tim_start < 1750){
+			pwm_enable_left_ = !pwm_enable_left_;
+			if(pwm_enable_left_){
+				rot_motor_stop();
+				vTaskDelay(pdMS_TO_TICKS(delay));
+			}else{
+				rot_motor_left();
+				vTaskDelay(pdMS_TO_TICKS(10));
+			}
+		}
 		rot_motor_stop();
 
+
 		/* === 3) Rotate vert motor UP for 0.5 seconds === */
-		vert_motor_up();
-		vTaskDelay(pdMS_TO_TICKS(3500));
+		while(HCSR04_ReadDistanceCm() <14.5){
+			pwm_enable_up_ = !pwm_enable_up_;
+			if(pwm_enable_up_){
+				vert_motor_stop();
+				vTaskDelay(pdMS_TO_TICKS(delay));
+			}else{
+				vert_motor_up();
+				vTaskDelay(pdMS_TO_TICKS(10));
+			}
+		}
 		vert_motor_stop();
 
 		/* === 4) Rotate rot motor LEFT for 1 second === */
-		rot_motor_right();
-		vTaskDelay(pdMS_TO_TICKS(1300));
+		tim_start = HAL_GetTick();
+		while(HAL_GetTick() - tim_start < 3200){
+			pwm_enable_right_ = !pwm_enable_right_;
+			if(pwm_enable_right_){
+				rot_motor_stop();
+				vTaskDelay(pdMS_TO_TICKS(delay));
+			}else{
+				rot_motor_right();
+				vTaskDelay(pdMS_TO_TICKS(10));
+			}
+		}
 		rot_motor_stop();
 
+		vTaskDelay(pdMS_TO_TICKS(1000));
+
 		/* === 5) Rotate vert motor UP for 4 seconds === */
-		vert_motor_down();
-		vTaskDelay(pdMS_TO_TICKS(700));
+		while(HCSR04_ReadDistanceCm() > 10.5){
+			pwm_enable_down_ = !pwm_enable_down_;
+			if(pwm_enable_down_){
+				vert_motor_stop();
+				vTaskDelay(pdMS_TO_TICKS(delay));
+			}else{
+				vert_motor_down();
+				vTaskDelay(pdMS_TO_TICKS(10));
+			}
+		}
 		vert_motor_stop();
 
 		/* === 6) Rotate rot motor LEFT for 1 second === */
-		rot_motor_left();
-		vTaskDelay(pdMS_TO_TICKS(600));
+		tim_start = HAL_GetTick();
+		while(HAL_GetTick() - tim_start < 1750){
+			pwm_enable_left_ = !pwm_enable_left_;
+			if(pwm_enable_left_){
+				rot_motor_stop();
+				vTaskDelay(pdMS_TO_TICKS(delay));
+			}else{
+				rot_motor_left();
+				vTaskDelay(pdMS_TO_TICKS(10));
+			}
+		}
 		rot_motor_stop();
 
 		/* === Finished sequence === */

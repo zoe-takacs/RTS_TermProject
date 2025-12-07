@@ -70,6 +70,9 @@ void Error_Handler(void);
 #define rot_sw_GPIO_Port GPIOA
 #define LED_GREEN_Pin GPIO_PIN_5
 #define LED_GREEN_GPIO_Port GPIOA
+#define limit_sw_Pin GPIO_PIN_14
+#define limit_sw_GPIO_Port GPIOB
+#define limit_sw_EXTI_IRQn EXTI15_10_IRQn
 #define us_trig_Pin GPIO_PIN_6
 #define us_trig_GPIO_Port GPIOC
 #define PWM_motor1_Pin GPIO_PIN_8
@@ -96,7 +99,8 @@ void Error_Handler(void);
 enum {
 	MANUAL,
 	AUTO,
-	CALIBRATION
+	CALIBRATION,
+	ERROR_MODE
 };
 /* USER CODE END Private defines */
 

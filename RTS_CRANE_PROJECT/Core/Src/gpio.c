@@ -81,6 +81,12 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LED_GREEN_GPIO_Port, &GPIO_InitStruct);
 
+  /*Configure GPIO pin : limit_sw_Pin */
+  GPIO_InitStruct.Pin = limit_sw_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(limit_sw_GPIO_Port, &GPIO_InitStruct);
+
   /*Configure GPIO pin : us_trig_Pin */
   GPIO_InitStruct.Pin = us_trig_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;

@@ -27,6 +27,7 @@
 /* USER CODE BEGIN Includes */
 #include "crane.h"
 #include "queue.h"
+#include "timers.h"
 
 
 /* USER CODE END Includes */
@@ -52,6 +53,11 @@ TaskHandle_t  vert_motor_controller_handle;
 TaskHandle_t  rot_motor_controller_handle;
 TaskHandle_t  auto_motor_controller_handle;
 TaskHandle_t usart_handle;
+TaskHandle_t calibration_task_handle;
+TimerHandle_t pwmTimer1_Up_Handle;
+TimerHandle_t pwmTimer1_Down_Handle;
+TimerHandle_t pwmTimer2_Right_Handle;
+TimerHandle_t pwmTimer2_Left_Handle;
 
 QueueHandle_t usartQueue;
 /* USER CODE END Variables */
@@ -65,7 +71,10 @@ const osThreadAttr_t defaultTask_attributes = {
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
-
+extern void vPWM_Timer1_Up_Callback( TimerHandle_t xTimer );
+extern void vPWM_Timer1_Down_Callback( TimerHandle_t xTimer );
+extern void vPWM_Timer2_Right_Callback( TimerHandle_t xTimer );
+extern void vPWM_Timer2_Left_Callback( TimerHandle_t xTimer );
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
@@ -92,6 +101,37 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_TIMERS */
   /* start timers, add new ones, ... */
+//	pwmTimer1_Up_Handle = xTimerCreate(
+//		"PWM1_Up_Timer",
+//		pdMS_TO_TICKS(10),
+//		pdTRUE,
+//		(void *)0,
+//		vPWM_Timer1_Up_Callback
+//	);
+//
+//	pwmTimer1_Down_Handle = xTimerCreate(
+//			"PWM1_Down_Timer",
+//			pdMS_TO_TICKS(10),
+//			pdTRUE,
+//			(void *)0,
+//			vPWM_Timer1_Down_Callback
+//		);
+//
+//	pwmTimer2_Right_Handle = xTimerCreate(
+//		"PWM2_Right_Timer",
+//		pdMS_TO_TICKS(10),
+//		pdTRUE,
+//		(void *)0,
+//		vPWM_Timer2_Right_Callback
+//	);
+//
+//	pwmTimer2_Left_Handle = xTimerCreate(
+//		"PWM2_Left_Timer",
+//		pdMS_TO_TICKS(10),
+//		pdTRUE,
+//		(void *)0,
+//		vPWM_Timer2_Left_Callback
+//	);
   /* USER CODE END RTOS_TIMERS */
 
   /* USER CODE BEGIN RTOS_QUEUES */
@@ -132,6 +172,13 @@ void MX_FREERTOS_Init(void) {
                 NULL,
                 osPriorityNormal,
                 &usart_handle);
+
+  xTaskCreate(calibration_task,
+              "CalTask",
+              500,
+              NULL,
+              osPriorityNormal,
+              &calibration_task_handle);
 
   /* USER CODE END RTOS_THREADS */
 

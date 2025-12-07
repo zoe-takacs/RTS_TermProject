@@ -18,7 +18,7 @@ extern UART_HandleTypeDef huart2;
 #define ROT_PWM_STEP_US      8u
 
 // ===== Distance Limits (experimental, tuning needed) =====
-#define VERT_DIST_MIN_CM     2.0f
+#define VERT_DIST_MIN_CM     0.0f
 #define VERT_DIST_MAX_CM     25.0f
 
 enum{
@@ -74,6 +74,7 @@ uint8_t Read_Rot_Switch(void);
 void vert_motor_controller_task(void *argument);
 void rot_motor_controller_task(void *argument);
 void auto_motor_controller_task(void *argument);
+void calibration_task(void *argument);
 
 // Communication helpers
 void send_usart(char *msg);
